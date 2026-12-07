@@ -5,5 +5,7 @@
         <item name="android:windowSplashScreenBackground">@color/launch_bg</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_mark_anim</item>
         <item name="android:windowBackground">@color/launch_bg</item>
+        <item name="android:statusBarColor">@color/launch_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>
