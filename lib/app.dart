@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'file_io/recent_files.dart';
@@ -32,7 +33,9 @@ class MdeditorApp extends StatelessWidget {
           ),
           // 启动占位:Flutter 第一帧渲染一个与 Android splash 视觉一致的 teal 底 +
           // splash 图标,避免 splash 移除时 teal→surface 的底色跳变;首帧后淡出。
-          child: _SplashGate(child: child ?? const SizedBox.shrink()),
+          child: _SystemUiStyleBinder(
+            child: _SplashGate(child: child ?? const SizedBox.shrink()),
+          ),
         );
       },
       home: initialUri == null
@@ -56,6 +59,11 @@ class MdeditorApp extends StatelessWidget {
         scrolledUnderElevation: 1,
         backgroundColor: colorScheme.surface,
         foregroundColor: colorScheme.onSurface,
+        // 让 AppBar 覆盖的区域始终使用与当前主题匹配的状态栏样式:
+        // 浅色 → 浅底 + 深色图标;深色 → 深底 + 浅色图标。
+        // 不显式指定时,Android 会沿用 Theme.Light/Theme.Black 的默认状态栏颜色
+        // (常见为黑色),在 Android 15/16 的浅色系统模式下表现为顶部黑条。
+        systemOverlayStyle: _systemUiOverlayStyle(colorScheme, brightness),
       ),
       inputDecorationTheme: const InputDecorationTheme(
         border: OutlineInputBorder(),
@@ -65,6 +73,67 @@ class MdeditorApp extends StatelessWidget {
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       ),
+    );
+  }
+}
+
+/// 当前主题对应的系统栏样式。
+///
+/// 关键点:必须同时指定 `statusBarColor`(底色)与 `statusBarIconBrightness`
+/// (图标明暗),否则 Android 会回退到主题默认状态栏 —— `Theme.Light` 默认是
+/// 黑底白图标,在 Android 15/16 的白色系统模式下就成了"顶部状态栏一条黑"。
+SystemUiOverlayStyle _systemUiOverlayStyle(
+  ColorScheme colorScheme,
+  Brightness brightness,
+) {
+  final isLight = brightness == Brightness.light;
+  return SystemUiOverlayStyle(
+    statusBarColor: colorScheme.surface,
+    statusBarIconBrightness: isLight ? Brightness.dark : Brightness.light,
+    // 仅 iOS 生效,和图标亮度相反。
+    statusBarBrightness: isLight ? Brightness.light : Brightness.dark,
+    systemNavigationBarColor: colorScheme.surface,
+    systemNavigationBarIconBrightness:
+        isLight ? Brightness.dark : Brightness.light,
+    systemNavigationBarDividerColor: Colors.transparent,
+  );
+}
+
+/// 把 App 内主题(浅色/深色/跟随系统)同步到 Android 系统栏。
+///
+/// MaterialApp 的页面都带 AppBar,但 AppBar 只在自身覆盖时应用
+/// [AppBarTheme.systemOverlayStyle];首帧、对话框、以及主题切换的瞬间仍需要
+/// 全局样式兜底,因此这里在根节点再同步一次,并用 [AnnotatedRegion] 让
+/// Flutter 保持该样式。
+class _SystemUiStyleBinder extends StatefulWidget {
+  const _SystemUiStyleBinder({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_SystemUiStyleBinder> createState() => _SystemUiStyleBinderState();
+}
+
+class _SystemUiStyleBinderState extends State<_SystemUiStyleBinder> {
+  Brightness? _applied;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final theme = Theme.of(context);
+    if (theme.brightness == _applied) return;
+    _applied = theme.brightness;
+    SystemChrome.setSystemUIOverlayStyle(
+      _systemUiOverlayStyle(theme.colorScheme, theme.brightness),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: _systemUiOverlayStyle(theme.colorScheme, theme.brightness),
+      child: widget.child,
     );
   }
 }

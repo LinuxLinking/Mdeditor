@@ -110,11 +110,18 @@ class SafChannel(private val activity: Activity) {
                     "hasAllFilesAccess" -> {
                         // 检查 app 是否已获"所有文件访问权限"(MANAGE_EXTERNAL_STORAGE)。
                         // 授权后 app 才能用 File 清理 Download 里的 0B 空壳。
-                        result.success(android.os.Environment.isExternalStorageManager())
+                        // Environment.isExternalStorageManager 是 API 30(Android 11) 才有的
+                        // 方法:Android 10 及以下调用会抛 NoSuchMethodError,在 platform 线程
+                        // 未捕获时直接崩溃,表现为"点击图标闪一下就退出/无响应"。
+                        result.success(hasAllFilesAccess())
                     }
                     "requestAllFilesAccess" -> {
                         // 引导用户到设置页授权"所有文件访问权限"。
-                        if (android.os.Environment.isExternalStorageManager()) {
+                        // Android 10 及以下没有该权限概念,视为无需授权,直接返回 true,
+                        // 避免引用 API 30 的 Settings 常量/环境方法。
+                        if (hasAllFilesAccess()) {
+                            result.success(true)
+                        } else if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) {
                             result.success(true)
                         } else {
                             try {
@@ -157,6 +164,15 @@ class SafChannel(private val activity: Activity) {
                 }
             }
     }
+
+    /**
+     * Android 11(API 30) 起才有 MANAGE_EXTERNAL_STORAGE 与 isExternalStorageManager。
+     * 低版本(含 Android 10)没有"所有文件访问"概念,视为已授权;
+     * 同时用 SDK_INT 短路,确保不会在旧系统上调用不存在的方法。
+     */
+    private fun hasAllFilesAccess(): Boolean =
+        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R &&
+            android.os.Environment.isExternalStorageManager()
 
     fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (resultCode != Activity.RESULT_OK || data?.data == null) {
