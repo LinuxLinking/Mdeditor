@@ -36,11 +36,6 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # 确保 compileSdk / build-tools 可用；runner 自带的 SDK 版本可能低于
-      # compileSdk 36，这里补齐并接受 license。
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Setup Flutter (stable)
         uses: subosito/flutter-action@v2
         with:
