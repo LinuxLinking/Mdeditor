@@ -109,6 +109,7 @@ def _build_intent(document: dict[str, Any]) -> Intent:
         verification=dict(document.get("verification") or {}),
         routing=dict(document.get("routing") or {}),
         memory=dict(document.get("memory") or {}),
+        llm_intent=dict(document.get("llm_intent") or {}),
         scenario_hint=document.get("scenario", "auto"),
         raw=dict(document),
     )

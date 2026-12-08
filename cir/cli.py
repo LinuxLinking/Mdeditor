@@ -17,6 +17,7 @@ from cir.routing.agent_registry import AgentRegistry
 from cir.runtime.compiler import compile_intent
 from cir.runtime.orchestrator import CodingIntentRuntime
 from cir.scenarios.demo import run_demo
+from cir.state.snapshots import TaskSnapshotStore
 
 
 def _project_root() -> Path:
@@ -48,6 +49,64 @@ def _cmd_compile(args: argparse.Namespace) -> int:
     return 0
 
 
+def _print_result(result: Any, as_json: bool) -> None:
+    if as_json:
+        _print_json(result.to_dict())
+        return
+    if result.llm_intent:
+        llm = result.llm_intent
+        print(f"llm-intent : planner={llm['planner']} confidence={llm['confidence']}")
+        for step in llm["reasoning"]:
+            print(f"  {step['step']}. {step['summary']}")
+        for assumption in llm["assumptions"]:
+            print(f"  assume: {assumption}")
+        for candidate in llm["candidates"]:
+            print(f"  propose: {candidate['procedure']} ({candidate['confidence']}, {candidate['source']})")
+        if llm.get("risk"):
+            print(f"  risk: {llm['risk']}")
+    print(f"intent     : {result.intent_id} / {result.session_id}")
+    print(f"scenario   : {result.scenario}")
+    print(f"conflicts  : {len(result.conflicts)}")
+    for conflict in result.conflicts:
+        print(f"  - {conflict['kind']}: {conflict['message']}")
+    if result.diagnosis:
+        print("candidates :")
+        for candidate in result.diagnosis["candidates"]:
+            print(
+                f"  - {candidate['procedure']} confidence={candidate['confidence']} "
+                f"observed={candidate['observed']} source={candidate['source']}"
+            )
+    if result.selected_resolution:
+        print(f"selected   : {result.selected_resolution['procedure']}")
+    if result.verification:
+        print(f"verification: {result.verification['command']} exit={result.verification['exit_code']} passed={result.verification['passed']}")
+    if result.context:
+        print(
+            f"context    : {result.context['used_tokens']}/{result.context['budget_tokens']} tokens "
+            f"sections={[section['name'] for section in result.context['sections']]} dropped={result.context['dropped']}"
+        )
+    if result.governance:
+        counts: dict[str, int] = {}
+        for record in result.governance:
+            counts[record["decision"]] = counts.get(record["decision"], 0) + 1
+        print(f"governance : {counts}")
+    if result.budget:
+        used = result.budget["used"]
+        print(
+            f"budget     : tokens={used['tokens']} tool_calls={used['tool_calls']} "
+            f"cost=${used['cost']:.4f} degraded={result.budget['degraded']}"
+        )
+    if result.validation:
+        print(f"validation : {result.validation['verdict']} passed={result.validation['passed']}")
+    if result.state_snapshot:
+        print(f"snapshot   : {result.state_snapshot['snapshot_id']} ({result.state_snapshot['path']})")
+    if result.trace:
+        print(f"trace      : {result.trace_id} spans={result.trace['span_count']} ({result.trace.get('export')})")
+    print(f"consolidated: {len(result.consolidated)} record(s)")
+    print(f"residue    : {result.residue or 'none'}")
+    print(f"effects    : {result.effects_active} active")
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
     intent = load_intent(args.intent)
     runtime = CodingIntentRuntime(
@@ -60,28 +119,27 @@ def _cmd_run(args: argparse.Namespace) -> int:
         result = runtime.run(intent, args.session, _load_fixture(args.fixture))
     finally:
         runtime.close()
-    if args.json:
-        _print_json(result.to_dict())
-    else:
-        print(f"intent     : {result.intent_id} / {result.session_id}")
-        print(f"scenario   : {result.scenario}")
-        print(f"conflicts  : {len(result.conflicts)}")
-        for conflict in result.conflicts:
-            print(f"  - {conflict['kind']}: {conflict['message']}")
-        if result.diagnosis:
-            print("candidates :")
-            for candidate in result.diagnosis["candidates"]:
-                print(
-                    f"  - {candidate['procedure']} confidence={candidate['confidence']} "
-                    f"observed={candidate['observed']} source={candidate['source']}"
-                )
-        if result.selected_resolution:
-            print(f"selected   : {result.selected_resolution['procedure']}")
-        if result.verification:
-            print(f"verification: {result.verification['command']} exit={result.verification['exit_code']} passed={result.verification['passed']}")
-        print(f"consolidated: {len(result.consolidated)} record(s)")
-        print(f"residue    : {result.residue or 'none'}")
-        print(f"effects    : {result.effects_active} active")
+    _print_result(result, args.json)
+    return 3 if result.unresolved else 0
+
+
+def _cmd_run_goal(args: argparse.Namespace) -> int:
+    runtime = CodingIntentRuntime(
+        state_dir=args.state_dir,
+        project_root=_project_root(),
+        reset=args.reset,
+        executor_simulated=not args.real_execution,
+    )
+    try:
+        result = runtime.run_from_goal(
+            args.goal,
+            args.session,
+            _load_fixture(args.fixture),
+            hard_facts=args.hard_fact,
+        )
+    finally:
+        runtime.close()
+    _print_result(result, args.json)
     return 3 if result.unresolved else 0
 
 
@@ -103,6 +161,47 @@ def _cmd_graph(args: argparse.Namespace) -> int:
         },
     }
     _print_json(payload)
+    return 0
+
+
+def _cmd_trace(args: argparse.Namespace) -> int:
+    trace_dir = Path(args.state_dir) / "traces"
+    if not trace_dir.exists():
+        print(f"no traces found: {trace_dir}")
+        return 2
+    if args.trace_id:
+        path = trace_dir / f"{args.trace_id}.jsonl"
+        if not path.exists():
+            print(f"trace not found: {path}")
+            return 2
+        for line in path.read_text(encoding="utf-8").splitlines():
+            _print_json(json.loads(line))
+        return 0
+    files = sorted(trace_dir.glob("*.jsonl"))
+    for path in files:
+        spans = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        root = next((span for span in spans if span.get("parent_id") is None), None)
+        print(f"{path.stem}: {len(spans)} span(s) root={root['name'] if root else '-'}")
+    return 0
+
+
+def _cmd_snapshot(args: argparse.Namespace) -> int:
+    store = TaskSnapshotStore(Path(args.state_dir) / "snapshots")
+    if not args.task_id:
+        _print_json(store.list())
+        return 0
+    if args.resume:
+        payload = store.resume(args.task_id, Path(args.state_dir) / "workspace")
+        if payload is None:
+            print(f"snapshot not found for task: {args.task_id}")
+            return 2
+        _print_json(payload)
+        return 0 if payload["can_resume"] else 3
+    snapshot = store.load(args.task_id)
+    if snapshot is None:
+        print(f"snapshot not found for task: {args.task_id}")
+        return 2
+    _print_json(snapshot.to_dict())
     return 0
 
 
@@ -128,6 +227,22 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--real-execution", action="store_true", help="disable simulated resolution execution")
     run.set_defaults(func=_cmd_run)
 
+    run_goal = subparsers.add_parser("run-goal", help="synthesize an LLM-Intent from a goal and execute it")
+    run_goal.add_argument("--goal", required=True, help="natural-language goal for the planning model")
+    run_goal.add_argument("--fixture", default=None, help="fixture YAML for deterministic environment probes")
+    run_goal.add_argument("--session", default=None)
+    run_goal.add_argument("--state-dir", default=".cir/state")
+    run_goal.add_argument("--reset", action="store_true", help="clear state before running")
+    run_goal.add_argument("--json", action="store_true")
+    run_goal.add_argument("--real-execution", action="store_true", help="disable simulated resolution execution")
+    run_goal.add_argument(
+        "--hard-fact",
+        action="append",
+        default=None,
+        help="hard constraint for the planner, e.g. node>=20.0.0 (repeatable)",
+    )
+    run_goal.set_defaults(func=_cmd_run_goal)
+
     demo = subparsers.add_parser("demo", help="run the end-to-end acceptance demo")
     demo.add_argument("--state-dir", default=".cir/state")
     demo.add_argument("--keep-state", action="store_true")
@@ -136,6 +251,17 @@ def build_parser() -> argparse.ArgumentParser:
     graph = subparsers.add_parser("graph", help="inspect the experience graph")
     graph.add_argument("--state-dir", default=".cir/state")
     graph.set_defaults(func=_cmd_graph)
+
+    trace = subparsers.add_parser("trace", help="list or print JSONL traces")
+    trace.add_argument("--state-dir", default=".cir/state")
+    trace.add_argument("--trace-id", default=None)
+    trace.set_defaults(func=_cmd_trace)
+
+    snapshot = subparsers.add_parser("snapshot", help="list, inspect or resume task snapshots")
+    snapshot.add_argument("--state-dir", default=".cir/state")
+    snapshot.add_argument("--task-id", default=None)
+    snapshot.add_argument("--resume", action="store_true", help="report workspace drift before resuming")
+    snapshot.set_defaults(func=_cmd_snapshot)
 
     return parser
 

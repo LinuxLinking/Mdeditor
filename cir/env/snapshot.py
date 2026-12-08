@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
+from cir.env.features import extract_features, fingerprint_text
 from cir.intent.model import Constraint, ProbeSpec
 from cir.versioning import major_version, requirement_fingerprint, satisfies
 
@@ -27,8 +28,11 @@ class EnvSnapshot:
     outputs: dict[str, str] = field(default_factory=dict)
     probe_commands: list[str] = field(default_factory=list)
     created_at: str = field(default_factory=_now)
+    features: dict[str, Any] = field(default_factory=dict)
+    raw_artifacts: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+        """Persist feature values plus evidence fingerprints, not raw text."""
         return {
             "session_id": self.session_id,
             "os": self.os,
@@ -36,11 +40,11 @@ class EnvSnapshot:
             "distro": self.distro,
             "versions": dict(self.versions),
             "packages": dict(self.packages),
-            "files": dict(self.files),
             "paths": dict(self.paths),
-            "outputs": dict(self.outputs),
             "probe_commands": list(self.probe_commands),
             "created_at": self.created_at,
+            "features": dict(self.features),
+            "raw_artifacts": dict(self.raw_artifacts),
         }
 
     @classmethod
@@ -52,11 +56,13 @@ class EnvSnapshot:
             distro=str(payload.get("distro", "")),
             versions={str(k): str(v) for k, v in (payload.get("versions") or {}).items()},
             packages=dict(payload.get("packages") or {}),
-            files={str(k): str(v) for k, v in (payload.get("files") or {}).items()},
+            files={str(k): str(v) for k, v in (payload.get("files") or {}).items() if isinstance(v, str)},
             paths={str(k): str(v) for k, v in (payload.get("paths") or {}).items()},
-            outputs={str(k): str(v) for k, v in (payload.get("outputs") or {}).items()},
+            outputs={str(k): str(v) for k, v in (payload.get("outputs") or {}).items() if isinstance(v, str)},
             probe_commands=list(payload.get("probe_commands") or []),
             created_at=str(payload.get("created_at") or _now()),
+            features=dict(payload.get("features") or {}),
+            raw_artifacts=dict(payload.get("raw_artifacts") or {}),
         )
 
 
@@ -99,7 +105,7 @@ def build_snapshot(runner: Any, spec: ProbeSpec, session_id: str) -> EnvSnapshot
     versions = dict(runner.versions())
     for key, value in _parse_versions(outputs).items():
         versions.setdefault(key, value)
-    return EnvSnapshot(
+    snapshot = EnvSnapshot(
         session_id=session_id,
         os=system.get("os", ""),
         kernel=system.get("kernel", ""),
@@ -111,6 +117,12 @@ def build_snapshot(runner: Any, spec: ProbeSpec, session_id: str) -> EnvSnapshot
         outputs=outputs,
         probe_commands=list(spec.commands),
     )
+    snapshot.features = extract_features(snapshot).to_dict()
+    snapshot.raw_artifacts = {
+        "files": {name: fingerprint_text(content) for name, content in files.items()},
+        "outputs": {command: fingerprint_text(output) for command, output in outputs.items()},
+    }
+    return snapshot
 
 
 def evaluate_constraints(snapshot: EnvSnapshot, constraints: list[Constraint]) -> list[ConflictSignal]:

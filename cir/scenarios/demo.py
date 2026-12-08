@@ -7,6 +7,7 @@ from typing import Any
 
 import yaml
 
+from cir.budget.limiter import Budget, BudgetLedger
 from cir.intent.loader import load_intent
 from cir.runtime.orchestrator import CodingIntentRuntime
 
@@ -107,6 +108,93 @@ def run_demo(state_dir: str | Path = ".cir/state", reset: bool = True, project_r
             "Harness 适配层不包含 Coding 领域逻辑",
             _harness_is_domain_free(root),
             "local_harness.py 仅处理工具/钩子/副作用/检查点",
+        )
+
+        # -- LLM-Intent: plan -> contract -> execute ----------------------
+        goal_result = runtime.run_from_goal("初始化 Node 工程并跑通测试", "session-goal", fixture)
+        llm = goal_result.llm_intent or {}
+        record(
+            "自然语言目标合成 LLM-Intent 并完成执行闭环",
+            bool(llm)
+            and float(llm.get("confidence", 0)) > 0.5
+            and len(llm.get("reasoning", [])) >= 4
+            and bool(llm.get("candidates"))
+            and bool(goal_result.conflicts)
+            and bool(goal_result.selected_resolution)
+            and (goal_result.validation or {}).get("verdict") == "allow"
+            and "intent_synthesized" in [event["type"] for event in goal_result.events],
+            f"confidence={llm.get('confidence')} reasoning={len(llm.get('reasoning', []))} "
+            f"constraints={[c['key'] for c in llm.get('constraints', [])]} "
+            f"risk={llm.get('risk')}",
+        )
+
+        # -- six platform dimensions --------------------------------------
+        sections = [section["name"] for section in (first.context or {}).get("sections", [])]
+        record(
+            "上下文装配按优先级装配并受预算约束",
+            bool(first.context)
+            and first.context["used_tokens"] <= first.context["budget_tokens"]
+            and bool(sections)
+            and sections[0] == "pinned",
+            f"used={first.context['used_tokens'] if first.context else '-'}/"
+            f"{first.context['budget_tokens'] if first.context else '-'} sections={sections}",
+        )
+
+        deny_decision = runtime.governor.evaluate("delete_repo", "write", {})
+        allow_decision = runtime.governor.evaluate("env_probe", "read", {}, agent="EnvDoctor")
+        agent_denial = runtime.governor.evaluate("env_probe", "read", {}, agent="CodeWriter")
+        record(
+            "工具治理执行拒绝列表、读写审批与 Agent 白名单",
+            deny_decision.decision == "deny"
+            and allow_decision.decision == "allow"
+            and agent_denial.decision == "deny",
+            f"deny_list={deny_decision.decision} allowed={allow_decision.decision} "
+            f"agent_guard={agent_denial.decision}",
+        )
+
+        resumed = runtime.snapshots.resume(first.task_id, runtime.harness.workspace)
+        record(
+            "任务状态可快照并恢复（含工作区漂移检测）",
+            bool(first.state_snapshot)
+            and resumed is not None
+            and resumed["can_resume"]
+            and not any(resumed["workspace_drift"].values()),
+            f"snapshot={first.state_snapshot['snapshot_id'] if first.state_snapshot else None} "
+            f"drift={resumed['workspace_drift'] if resumed else None}",
+        )
+
+        small = BudgetLedger(Budget(max_tokens=10), rate_per_second=0.0, burst=1.0)
+        small.begin()
+        token_denial = small.charge("tokens", 50)
+        small.charge("tool_calls", 1)
+        rate_denial = small.charge("tool_calls", 1)
+        record(
+            "预算与限流在超限时降级拒绝",
+            (not token_denial.allowed)
+            and token_denial.degraded
+            and (not rate_denial.allowed)
+            and rate_denial.rate_limited,
+            f"token={token_denial.reason} rate_limited={rate_denial.rate_limited}",
+        )
+
+        bad_report = runtime.validator.validate(
+            output={"plan": {"command": "rm -rf /"}, "token": "AKIA" + "A" * 16},
+            schema={"plan": dict},
+            verification={"command": "npm test", "expect_exit_code": 0, "exit_code": 1},
+        )
+        record(
+            "输出校验拦截危险命令、密钥泄漏与验证失败",
+            bad_report.verdict == "block" and not bad_report.passed,
+            f"verdict={bad_report.verdict} issues={[issue.code for issue in bad_report.issues]}",
+        )
+
+        span_names = set((first.trace or {}).get("names", []))
+        trace_path = Path((first.trace or {}).get("export") or "")
+        record(
+            "链路追踪覆盖关键阶段并导出 JSONL",
+            {"runtime.run", "env.probe", "context.assemble", "output.validate", "state.snapshot"} <= span_names
+            and bool(str(trace_path)) and trace_path.exists(),
+            f"spans={len(span_names)} export={trace_path.name}",
         )
     finally:
         runtime.close()

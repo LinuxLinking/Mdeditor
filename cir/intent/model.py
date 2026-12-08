@@ -55,6 +55,7 @@ class Intent:
     verification: dict[str, Any] = field(default_factory=dict)
     routing: dict[str, Any] = field(default_factory=dict)
     memory: dict[str, Any] = field(default_factory=dict)
+    llm_intent: dict[str, Any] = field(default_factory=dict)
     scenario_hint: str = "auto"
     raw: dict[str, Any] = field(default_factory=dict)
 
@@ -69,4 +70,5 @@ class Intent:
             "verification": self.verification,
             "routing": self.routing,
             "memory": self.memory,
+            "llm_intent": self.llm_intent,
         }
