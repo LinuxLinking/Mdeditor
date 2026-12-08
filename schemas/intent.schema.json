@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cir.local/schemas/intent.schema.json",
+  "title": "Coding Intent DSL v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["api_version", "intent_id", "goal", "constraints", "env_probes", "allowed_actions"],
+  "properties": {
+    "api_version": { "const": "cir/v1" },
+    "intent_id": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
+    "goal": { "type": "string", "minLength": 1 },
+    "scenario": { "enum": ["auto", "coding"] },
+    "constraints": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/constraint" }
+    },
+    "env_probes": { "$ref": "#/$defs/envProbes" },
+    "allowed_actions": { "$ref": "#/$defs/allowedActions" },
+    "verification": { "$ref": "#/$defs/verification" },
+    "routing": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "prefer": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "memory": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "hard_facts": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  },
+  "$defs": {
+    "constraint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "op", "value"],
+      "properties": {
+        "key": { "type": "string", "minLength": 1 },
+        "op": { "enum": [">=", "<=", "==", "!=", ">", "<"] },
+        "value": { "type": "string", "minLength": 1 },
+        "fact_type": { "enum": ["constraint", "env_baseline", "user_pref"] }
+      }
+    },
+    "envProbes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "commands", "files"],
+      "properties": {
+        "mode": { "const": "read_only" },
+        "commands": { "type": "array", "items": { "type": "string" } },
+        "files": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "allowedActions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["read", "write", "deny"],
+      "properties": {
+        "read": { "type": "array", "items": { "type": "string" } },
+        "write": { "type": "array", "items": { "type": "string" } },
+        "deny": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["command", "expect_exit_code"],
+      "properties": {
+        "command": { "type": "string" },
+        "expect_exit_code": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

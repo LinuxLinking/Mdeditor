@@ -1,0 +1,54 @@
+api_version: cir/v1
+intent_id: init-node-project
+goal: 初始化 Node 工程并跑通测试
+scenario: coding
+
+constraints:
+  - key: node
+    op: ">="
+    value: "18.0.0"
+    fact_type: env_baseline
+  - key: python
+    op: ">="
+    value: "3.10.0"
+    fact_type: env_baseline
+
+env_probes:
+  mode: read_only
+  commands:
+    - uname -a
+    - node --version
+    - npm --version
+    - python3 --version
+    - ls
+  files:
+    - package.json
+
+allowed_actions:
+  read:
+    - env_probe
+    - file_read
+    - graph_query
+  write:
+    - run_command
+    - install_package
+    - edit_file
+    - resolution_apply
+  deny:
+    - delete_repo
+    - force_push
+
+verification:
+  command: npm test
+  expect_exit_code: 0
+
+routing:
+  prefer:
+    - EnvDoctor
+    - CodeWriter
+    - TestRunner
+
+memory:
+  hard_facts:
+    - constraint:node
+    - constraint:python

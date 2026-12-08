@@ -1,0 +1,23 @@
+session: fixture-node18
+system:
+  os: Linux
+  kernel: 6.8.0-45-generic
+  distro: Ubuntu 24.04 LTS
+versions:
+  node: v18.19.1
+  npm: 10.2.4
+  python: 3.12.3
+packages:
+  npm:
+    - express@4.18.2
+files:
+  package.json: |
+    {"name": "project-x", "version": "0.1.0", "scripts": {"test": "jest"}}
+paths:
+  workspace: /home/dev/project-x
+commands:
+  uname -a: Linux fixture-node18 6.8.0-45-generic #45-Ubuntu SMP GNU/Linux
+  node --version: v18.19.1
+  npm --version: 10.2.4
+  python3 --version: Python 3.12.3
+  ls: package.json README.md

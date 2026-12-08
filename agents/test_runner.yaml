@@ -1,0 +1,11 @@
+name: TestRunner
+role: 自我验证循环
+description: 执行 verification 声明的测试命令，将退出码与日志写回 L0，作为经验固化的验证依据。
+tools:
+  - run_command
+  - file_read
+rules:
+  - 只有退出码匹配 expect_exit_code 才判定成功
+  - 失败输出完整保留
+plugins: []
+memory_scope: task

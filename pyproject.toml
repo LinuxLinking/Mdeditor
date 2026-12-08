@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "coding-intent-runtime"
+version = "0.1.0"
+description = "Coding Intent Runtime (CIR): intent-native application layer over an agent harness"
+requires-python = ">=3.10"
+dependencies = ["PyYAML>=6.0"]
+
+[project.optional-dependencies]
+prod = ["redis>=5.0", "neo4j>=5.0", "PyMySQL>=1.1"]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+cir = "cir.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["cir*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

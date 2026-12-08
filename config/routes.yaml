@@ -1,0 +1,47 @@
+version: cir-routes/v1
+# 声明式角色与委派规则：不写调度代码，只描述“谁处理什么、如何交接”。
+roles:
+  - name: EnvDoctor
+    agent_file: agents/env_doctor.yaml
+    handles: [env_perception, version_conflict, dependency_conflict]
+  - name: CodeWriter
+    agent_file: agents/code_writer.yaml
+    handles: [code_generation, file_edit]
+  - name: TestRunner
+    agent_file: agents/test_runner.yaml
+    handles: [verification, regression]
+
+plans:
+  env_op:
+    mode: sequential
+    steps:
+      - EnvDoctor
+      - CodeWriter
+      - TestRunner
+  complex_task:
+    mode: sequential
+    steps:
+      - EnvDoctor
+      - CodeWriter
+      - TestRunner
+  qa:
+    mode: sequential
+    steps:
+      - CodeWriter
+
+handoffs:
+  - from: EnvDoctor
+    "on": conflict_unresolved
+    to: CodeWriter
+    mode: a2a
+    artifact: diagnosis_bundle
+  - from: CodeWriter
+    "on": code_written
+    to: TestRunner
+    mode: in_process
+    artifact: patch_set
+  - from: TestRunner
+    "on": verification_failed
+    to: EnvDoctor
+    mode: in_process
+    artifact: failure_bundle
